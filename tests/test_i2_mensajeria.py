@@ -235,6 +235,34 @@ def test_setup_demo_rechaza_inventario_que_no_es_objeto(tmp_path, monkeypatch):
         demo_module.setup_demo("grupo01")
 
 
+class _FakeEC2Groups:
+    """Cliente EC2 mínimo para decidir la procedencia de un SG existente."""
+
+    def __init__(self, tags: list[dict]):
+        self.tags = tags
+        self.tag_writes = 0
+
+    def describe_security_groups(self, Filters):
+        return {"SecurityGroups": [{"GroupId": "sg-existente", "Tags": self.tags}]}
+
+    def create_tags(self, **kwargs):
+        self.tag_writes += 1
+
+
+@pytest.mark.parametrize("tags", [
+    [],
+    [{"Key": "ManagedBy", "Value": "ppa2"}, {"Key": "Project", "Value": "fenix"}],
+])
+def test_ensure_security_group_no_adopta_un_sg_sin_identidad(tags):
+    """Un SG sin las tres etiquetas de identidad no lo creó este laboratorio."""
+    fake = _FakeEC2Groups(tags)
+    with pytest.raises(PermanentError):
+        demo_module._ensure_security_group(
+            fake, "grupo01", "fenix-grupo01-sg", "vpc-01",
+            demo_module._required_tags("grupo01"))
+    assert fake.tag_writes == 0
+
+
 def _cleanup_lab(ec2, s3, inventory: dict) -> None:
     """Elimina los recursos del ensayo sin ocultar una limpieza incompleta.
 

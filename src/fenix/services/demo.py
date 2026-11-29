@@ -52,8 +52,13 @@ def _ensure_security_group(ec2, group: str, name: str, vpc_id: str,
     Returns:
         GroupId real del emulador.
     Raises:
-        PermanentError: Si existe un SG con el mismo nombre pero de otro dueño.
+        PermanentError: Si existe un SG con el mismo nombre pero sin las
+            etiquetas de identidad del grupo.
         ClientError: Si EC2 rechaza la consulta o la creación.
+    Notes:
+        ``create_group`` aplica las etiquetas en la misma llamada. Un SG con
+        este nombre y sin identidad no pudo crearlo este laboratorio, así que
+        se rechaza en vez de adoptarlo y completarle las etiquetas.
     """
     groups = ec2.describe_security_groups(Filters=[
         {"Name": "group-name", "Values": [name]},
@@ -62,10 +67,10 @@ def _ensure_security_group(ec2, group: str, name: str, vpc_id: str,
     if not groups:
         return create_group(name, vpc_id, tags)  # Crea con las etiquetas iniciales.
     current = _current_tags(groups[0])
-    if (current.get("ManagedBy") not in (None, "ppa2")
-            or current.get("Project") not in (None, "fenix")
-            or current.get("GroupId") not in (None, group)):
-        raise PermanentError("Security group ajeno con el mismo nombre")
+    if (current.get("ManagedBy") != "ppa2"
+            or current.get("Project") != "fenix"
+            or current.get("GroupId") != group):
+        raise PermanentError("Security group sin identidad verificable")
     _apply_missing(ec2, groups[0]["GroupId"], current, tags)
     return groups[0]["GroupId"]
 
@@ -119,6 +124,12 @@ def _ensure_bucket(s3, name: str, group: str, tags: dict[str, str]) -> str:
     Raises:
         PermanentError: Si el bucket es de otro dueño o las etiquetas no quedan.
         ClientError: Si S3 rechaza la consulta o la escritura.
+    Notes:
+        ``create_bucket`` etiqueta en una segunda etapa. Si esa etapa falló, el
+        bucket puede existir sin tags: se adopta porque el nombre deriva del
+        grupo validado y ``_lab`` ya lo registró antes de crearlo, y el caso
+        está cubierto por ``test_bucket_creado_sin_tags_se_recupera`` y F01.
+        En un cloud real, sin tags de identidad, el recurso se rechazaría.
     """
     exists = any(bucket["Name"] == name
                  for bucket in s3.list_buckets()["Buckets"])

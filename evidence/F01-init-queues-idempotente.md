@@ -151,6 +151,37 @@ El test crea el bucket sin tags, fuerza un `ClientError` en el primer
 etiquetado y comprueba que la segunda llamada reutiliza el mismo nombre y
 completa las cuatro etiquetas obligatorias.
 
+## Procedencia antes de adoptar recursos sin etiquetas
+
+La revisión del 25/11 pidió un checkpoint de procedencia para los recursos que
+se reutilizan por nombre. La política quedó así:
+
+- **Security group:** `create_group` envía las etiquetas en la misma llamada
+  (`TagSpecifications`). Un SG con el nombre del grupo pero sin `ManagedBy`,
+  `Project` y `GroupId` no pudo crearlo este laboratorio: se rechaza con
+  `PermanentError` y no se le escriben etiquetas.
+- **Bucket:** `create_bucket` etiqueta en una segunda etapa. Si
+  `PutBucketTagging` falla después de `CreateBucket`, el bucket queda sin tags;
+  la corrida siguiente lo adopta porque el nombre deriva del grupo validado y
+  `_lab` ya lo registró antes de crearlo. Ese caso es el que cubre
+  `test_bucket_creado_sin_tags_se_recupera`.
+- **Fuera del emulador efímero:** un recurso sin identidad verificable se
+  rechaza. Un nombre coincidente, por sí solo, no acredita pertenencia.
+
+```bash
+python -m pytest tests/test_i2_mensajeria.py::test_ensure_security_group_no_adopta_un_sg_sin_identidad tests/test_i6_diagnostico.py::test_bucket_creado_sin_tags_se_recupera -v
+```
+
+Salida real:
+
+```text
+tests/test_i2_mensajeria.py::test_ensure_security_group_no_adopta_un_sg_sin_identidad[tags0] PASSED [ 33%]
+tests/test_i2_mensajeria.py::test_ensure_security_group_no_adopta_un_sg_sin_identidad[tags1] PASSED [ 66%]
+tests/test_i6_diagnostico.py::test_bucket_creado_sin_tags_se_recupera PASSED [100%]
+
+============================== 3 passed in 0.08s ===============================
+```
+
 ## Evidencia
 
 - La salida real está transcripta arriba; no se adjunta captura de pantalla.
