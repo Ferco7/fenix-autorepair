@@ -70,6 +70,32 @@ worker no se ejecutó y no hubo llamada de reparación. La instancia conservó e
 estado que tenía antes de los envíos y las etiquetas del bucket no se
 modificaron.
 
+## Regresión: `event_type` no textual
+
+La devolución del 25/11 detectó que `event_type=[]` producía un `TypeError` al
+consultar `EVENT_TYPES` y el endpoint respondía **500**. El contrato ahora exige
+texto antes de esa consulta, y el rechazo llega como **422** sin llamar al
+publicador.
+
+```bash
+python -m pytest tests/test_i3_webhooks.py::test_webhook_rejects_non_text_event_type_without_publishing tests/test_i1_entradas.py::test_validate_rechaza_event_type_no_textual -v
+```
+
+Salida real:
+
+```text
+tests/test_i3_webhooks.py::test_webhook_rejects_non_text_event_type_without_publishing[valor0] PASSED [ 12%]
+tests/test_i3_webhooks.py::test_webhook_rejects_non_text_event_type_without_publishing[valor1] PASSED [ 25%]
+tests/test_i1_entradas.py::test_validate_rechaza_event_type_no_textual[valor0] PASSED [ 37%]
+tests/test_i1_entradas.py::test_validate_rechaza_event_type_no_textual[valor1] PASSED [ 50%]
+tests/test_i1_entradas.py::test_validate_rechaza_event_type_no_textual[valor2] PASSED [ 62%]
+tests/test_i1_entradas.py::test_validate_rechaza_event_type_no_textual[1] PASSED [ 75%]
+tests/test_i1_entradas.py::test_validate_rechaza_event_type_no_textual[None] PASSED [ 87%]
+tests/test_i1_entradas.py::test_validate_rechaza_event_type_no_textual[True] PASSED [100%]
+
+============================== 8 passed in 0.21s ===============================
+```
+
 ## Qué verifica
 
 Que el esquema cerrado y la resolución por alias se aplican antes de SQS. Un

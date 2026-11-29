@@ -77,3 +77,26 @@ def test_validate_rechaza_tipo_incoherente():
     evento = dict(EVENT, event_type="bucket.tags_missing")
     with pytest.raises(ValidationError):
         validate(evento, INVENTORY)
+
+
+@pytest.mark.parametrize("valor", [[], {}, ["instance.stopped"], 1, None, True])
+def test_validate_rechaza_event_type_no_textual(valor):
+    """Un event_type no hashable es un error de contrato, no un TypeError."""
+    evento = dict(EVENT, event_type=valor)
+    with pytest.raises(ValidationError):
+        validate(evento, INVENTORY)
+
+
+@pytest.mark.parametrize("valor", [4, 5])
+def test_validate_acepta_simulate_failures_4_y_5(valor):
+    """La frontera superior del rango debe quedar cubierta explícitamente."""
+    evento = dict(EVENT, simulate_failures=valor)
+    assert validate(evento, INVENTORY)["simulate_failures"] == valor
+
+
+@pytest.mark.parametrize("valor", [-1, 6, True, 2.5, "2"])
+def test_validate_rechaza_simulate_failures_fuera_de_rango(valor):
+    """Una mutación del máximo 5→3 debe romper estos casos."""
+    evento = dict(EVENT, simulate_failures=valor)
+    with pytest.raises(ValidationError):
+        validate(evento, INVENTORY)

@@ -17,7 +17,20 @@ FIELDS = {
 
 
 def validate(event: dict, inventory: dict) -> dict:
-    """Valida esquema cerrado y resuelve exclusivamente aliases autorizados."""
+    """Valida el esquema cerrado y resuelve el alias contra el inventario.
+
+    Args:
+        event: Objeto JSON recibido; debe tener exactamente las seis claves.
+        inventory: Inventario del laboratorio indexado por ``resource_id``.
+    Returns:
+        Copia del evento con los campos ya validados.
+    Raises:
+        ValidationError: Si el evento o el inventario no son objetos, falta o
+            sobra una clave, un campo no cumple su tipo o el alias no existe.
+    Notes:
+        ``event_type`` se comprueba como texto antes de consultar
+        ``EVENT_TYPES``; una lista u objeto también es un error de contrato.
+    """
     if not isinstance(event, dict):
         raise ValidationError("El evento debe ser un objeto JSON")
     if not isinstance(inventory, dict):
@@ -33,6 +46,8 @@ def validate(event: dict, inventory: dict) -> dict:
     resource_id = identifier(event["resource_id"])
 
     event_type = event["event_type"]
+    if not isinstance(event_type, str):
+        raise ValidationError("event_type debe ser texto")
     if event_type not in EVENT_TYPES:
         raise ValidationError("event_type no permitido")
 

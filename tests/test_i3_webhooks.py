@@ -172,6 +172,18 @@ def test_webhook_rejects_contract_and_unavailable_queue(api_client, monkeypatch)
     assert response.status_code == 503
 
 
+@pytest.mark.parametrize("valor", [[], {}])
+def test_webhook_rejects_non_text_event_type_without_publishing(
+        api_client, monkeypatch, valor):
+    """F07: event_type no textual es 422 y nunca llama al publicador."""
+    sent = _prepare_receiver(monkeypatch)
+    invalid = dict(EVENT, event_type=valor)
+    body = json.dumps(invalid).encode("utf-8")
+    response = api_client.post("/webhook", content=body, headers=_signed(body))
+    assert response.status_code == 422
+    assert sent == []
+
+
 def test_webhook_returns_202_only_after_sqs_message_id(api_client, monkeypatch):
     """La respuesta transporta el contexto de correlación del evento y de SQS."""
     sent = _prepare_receiver(monkeypatch)
