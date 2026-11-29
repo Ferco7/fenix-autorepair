@@ -2,16 +2,16 @@
 
 ## Estado actual
 
-Con LocalStack arriba, `pytest -q` deja **108 passed**.
+Con LocalStack arriba, `pytest -q` deja **125 passed**.
 
 | Suite | Marca | Casos |
 |---|---|---|
 | `tests/test_base.py` | `base` | 4 |
 | `tests/test_contracts.py` | unitarios | 3 |
 | `tests/test_fenix.py` | unitarios | 1 |
-| `tests/test_i1_entradas.py` | unitarios | 21 |
-| `tests/test_i2_mensajeria.py` | unitarios + 2 de integración | 11 |
-| `tests/test_i3_webhooks.py` | unitarios | 11 |
+| `tests/test_i1_entradas.py` | unitarios | 34 |
+| `tests/test_i2_mensajeria.py` | unitarios + 2 de integración | 13 |
+| `tests/test_i3_webhooks.py` | unitarios | 13 |
 | `tests/test_i4_observabilidad.py` | unitarios | 29 |
 | `tests/test_i5_worker.py` | unitarios | 13 |
 | `tests/test_i6_diagnostico.py` | unitarios con fakes | 10 |
@@ -36,6 +36,14 @@ recuperación de un bucket creado sin etiquetas).
   `ApproximateReceiveCount` inválido no tumba el worker.
 - `test_i2_mensajeria.py::test_setup_demo_rechaza_inventario_que_no_es_objeto`:
   un JSON con forma de lista se rechaza con `PermanentError`.
+- `test_i2_mensajeria.py::test_ensure_security_group_no_adopta_un_sg_sin_identidad`:
+  un SG sin las etiquetas de identidad no se adopta ni se completa.
+- `test_i1_entradas.py::test_validate_rechaza_event_type_no_textual` y
+  `test_i3_webhooks.py::test_webhook_rejects_non_text_event_type_without_publishing`:
+  una lista u objeto en `event_type` es 422 y no llega a SQS.
+- `test_i1_entradas.py::test_validate_acepta_simulate_failures_4_y_5` y
+  `test_validate_rechaza_simulate_failures_fuera_de_rango`: los extremos del
+  rango quedan fijados, así que una mutación 5→3 rompe la suite.
 - `test_i6_diagnostico.py::test_bucket_creado_sin_tags_se_recupera`: una
   segunda corrida completa las etiquetas sin crear otro bucket.
 
