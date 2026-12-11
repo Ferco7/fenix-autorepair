@@ -10,20 +10,26 @@ from datetime import datetime, timezone  # Emite marcas UTC.
 from pathlib import Path  # Crea la carpeta de logs.
 
 class JSONFormatter(logging.Formatter):
-    """Serializa campos permitidos; no copia indiscriminadamente record.__dict__.
+    """Serializa campos permitidos en JSON; no copia indiscriminadamente record.__dict__.
 
     Notes:
         Cada proceso usa su propio archivo para evitar rotaciones concurrentes.
+        No serializa exc_info ni atributos fuera de la lista cerrada de campos.
     """
     def format(self, record: logging.LogRecord) -> str:
-        """Convierte un registro en JSON compatible con json.loads.
+        """Convierte un registro de logging en una línea JSON compatible con json.loads.
 
         Args:
-            record: Registro del logger con extras públicos opcionales.
+            record: Registro del logger con timestamp (en segundos epoch) y extras
+                públicos opcionales (event_id, message_id, resource_id, attempt,
+                action, status).
         Returns:
-            Una línea JSON con fecha UTC, nivel, evento y contexto autorizado.
+            Cadena JSON (UTF-8 sin escapar ASCII) con timestamp ISO 8601 en UTC,
+            nivel, mensaje, proceso, hilo y los 6 campos de contexto (null si faltan).
         Raises:
-            TypeError: Si un extra no es serializable; usar escalares públicos.
+            TypeError: Si un extra no es serializable a JSON; usar escalares públicos.
+        Side Effects:
+            Ninguno; no modifica el registro ni escribe en disco.
         """
         data = {"timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
                 "level": record.levelname, "message": record.getMessage(),
@@ -34,28 +40,34 @@ class JSONFormatter(logging.Formatter):
 
 
 def gzip_name(name: str) -> str:
-    """Calcula el nombre comprimido de un histórico.
+    """Calcula el nombre comprimido de un histórico rotado.
 
     Args:
-        name: Nombre propuesto por RotatingFileHandler.
+        name: Ruta o nombre base propuesto por RotatingFileHandler.
     Returns:
-        El mismo nombre con sufijo .gz.
+        El mismo nombre recibido con el sufijo ".gz" concatenado.
+    Side Effects:
+        Ninguno; operación pura sobre cadenas.
     """
     return name + ".gz"  # Permite rotaciones y backups automáticos.
 
 
 def gzip_rotate(source: str, dest: str) -> None:
-    """Comprime y luego elimina el histórico original.
+    """Comprime un archivo de log rotado y luego elimina el histórico original.
 
     Args:
-        source: Archivo cerrado por el manejador.
-        dest: Ruta del archivo comprimido.
+        source: Ruta del archivo cerrado por RotatingFileHandler.
+        dest: Ruta del archivo comprimido de destino (terminado en .gz).
     Returns:
-        None.
+        None al completar la compresión y el borrado del original.
     Raises:
-        OSError: Si falla la lectura, compresión o eliminación.
+        OSError: Si falla la lectura de source, la escritura comprimida en dest
+            o la eliminación final de source.
+    Side Effects:
+        Crea el archivo comprimido en dest copiando por bloques y elimina source
+        del disco solo después de cerrar exitosamente el archivo gzip.
     Notes:
-        Esta versión didáctica no promete publicación atómica del gzip.
+        Esta versión didáctica no promete publicación atómica del archivo gzip.
     """
     with open(source, "rb") as origin, gzip.open(dest, "wb") as target:
         shutil.copyfileobj(origin, target)  # Procesa el contenido sin leerlo entero.
@@ -63,16 +75,19 @@ def gzip_rotate(source: str, dest: str) -> None:
 
 
 def setup(name: str) -> tuple[logging.Logger, QueueListener]:
-    """Inicia el pipeline JSON en un archivo exclusivo de este proceso.
+    """Inicia el pipeline de logs JSON en un archivo exclusivo del proceso actual.
 
     Args:
-        name: Nombre público del componente, por ejemplo fenix-worker.
+        name: Nombre público del componente (por ejemplo, "fenix-worker").
     Returns:
-        Logger y listener; el llamador debe ejecutar listener.stop en finally.
+        Tupla (logger, listener); el llamador debe ejecutar listener.stop() en finally.
     Raises:
-        OSError: Si no se puede crear logs/ o abrir el archivo.
+        OSError: Si no se puede crear el directorio logs/ o abrir el archivo .jsonl.
     Side Effects:
-        Inicia un hilo y abre un manejador rotativo; llamar una vez por proceso.
+        Crea la carpeta logs/ si no existe, abre un RotatingFileHandler en
+        logs/{name}-{pid}.jsonl (límite de 2 MiB por archivo, hasta 3 respaldos .gz,
+        codificación UTF-8), limpia handlers previos del logger, fija nivel DEBUG,
+        desactiva propagate e inicia el hilo en segundo plano de QueueListener.
     """
     Path("logs").mkdir(exist_ok=True)  # Prepara una ruta local ignorada por Git.
     sink = RotatingFileHandler(f"logs/{name}-{os.getpid()}.jsonl", maxBytes=2*1024*1024,

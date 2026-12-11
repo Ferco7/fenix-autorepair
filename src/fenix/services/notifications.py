@@ -10,12 +10,14 @@ MAX_DELAY = 30  # Tope de espera ante Retry-After, en segundos.
 
 
 def _text(text: str) -> str:
-    """Recorta el resumen al límite público antes de enviarlo.
-
+    """Recorta el resumen al límite local de Proyecto Fénix antes de enviarlo.
+    
     Args:
-        text: Resumen construido por el llamador.
+        text: Resumen público construido por el llamador.
     Returns:
-        Los primeros 1000 caracteres, sin secretos ni raw body.
+        Cadena con los primeros 1000 caracteres (MAX_TEXT), sin secretos ni raw body.
+    Side Effects:
+        Ninguno; no realiza llamadas de red ni modifica archivos.
     """
     return text[:MAX_TEXT]
 
@@ -24,12 +26,15 @@ def _check(response: requests.Response) -> None:
     """Clasifica la respuesta HTTP antes de interpretar su cuerpo.
 
     Args:
-        response: Respuesta ya recibida del proveedor.
+        response: Respuesta HTTP ya recibida del proveedor.
     Returns:
-        None solo si el status es 200.
+        None únicamente si el código de estado HTTP es 200.
     Raises:
-        RetryableError: 429 o 5xx, con demora acotada ante Retry-After.
-        PermanentError: Cualquier otro status distinto de 200.
+        RetryableError: Ante HTTP 429 o 5xx.
+        PermanentError: Ante cualquier otro código distinto de 200 (por ejemplo, 4xx).
+    Side Effects:
+        Si el estado es 429 y el encabezado Retry-After es un número mayor a 0,
+        bloquea el hilo actual con time.sleep hasta un máximo de 30 segundos (MAX_DELAY).
     """
     if response.status_code == 429:  # Límite temporal del proveedor.
         raw = response.headers.get("Retry-After", "0")
@@ -47,15 +52,21 @@ def _check(response: requests.Response) -> None:
 
 
 def _telegram(text: str) -> None:
-    """Publica en el chat configurado y exige confirmación funcional.
+    """Publica el mensaje en el chat de Telegram configurado y exige confirmación funcional.
 
     Args:
-        text: Resumen público ya recortado.
+        text: Resumen público ya recortado a un máximo de 1000 caracteres.
+    Returns:
+        None únicamente cuando Telegram responde HTTP 200 y un JSON con ok=True.
     Raises:
-        PermanentError: Credenciales ausentes, JSON ilegible u ok distinto de True.
-        RetryableError: Timeout, conexión, 429 o 5xx.
-    Notes:
-        Un HTTP 200 con ok=false es un rechazo funcional, no un éxito.
+        PermanentError: Si faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID, si el proveedor
+        devuelve un codigo definitivo (4xx u otro != 200), si el cuerpo no es JSON
+        válido o si el campo "ok" es distinto de True (incluido HTTP 200 con ok=false).
+        RetryableError: Ante timeout, error de conexión, HTTP 429 o HTTP 5xx.
+    Side Effects:
+        Ejecuta un HTTP POST a la API de Telegram con timeout de (2, 5) segundos
+        (conexión, lectura). Ante HTTP 429 puede esperar hasta 30 segundos vía _check().
+        Los errores lanzados omiten la URL para no exponer el token del bot.
     """
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
@@ -83,13 +94,24 @@ def _telegram(text: str) -> None:
 
 
 def _slack(text: str) -> None:
-    """Publica en el webhook configurado y exige el cuerpo "ok".
+    """Envía un mensaje breve y valida la respuesta del proveedor seleccionado.
 
     Args:
-        text: Resumen público ya recortado.
+        text: Resumen público; se recorta localmente a 1000 caracteres (MAX_TEXT),
+            sin secretos ni raw body.
+    Returns:
+        None únicamente después de imprimir en modo console o confirmar éxito del proveedor.
     Raises:
-        PermanentError: URL ausente o cuerpo distinto de "ok".
-        RetryableError: Timeout, conexión, 429 o 5xx.
+        RetryableError: Timeout, error de conexión, HTTP 429 o respuesta 5xx.
+        PermanentError: NOTIFY_PROVIDER no soportado, credenciales faltantes,
+            4xx definitivo o rechazo funcional del proveedor.
+    Side Effects:
+        En modo console imprime el texto recortado en salida estándar sin usar red.
+        En modo telegram o slack publica en el canal/chat del grupo (un timeout
+        puede provocar avisos duplicados si el proveedor ya procesó la petición).
+    Notes:
+        El modo console sirve para desarrollo; no reemplaza la evidencia final real.
+        No registrar la excepción requests original: puede contener el token en URL.
     """
     url = os.getenv("SLACK_WEBHOOK_URL", "").strip()
     if not url:
